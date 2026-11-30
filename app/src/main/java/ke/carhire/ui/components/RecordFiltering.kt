@@ -53,10 +53,14 @@ internal fun filterRecords(
                     dateMatches
             }
         }
-    return if (kind == "hires")
-        filtered
-            .map { it to Instant.parse(it.data().text("plannedStart")) }
-            .sortedWith(compareBy<Pair<LocalRecord, Instant>> { it.second }.thenBy { it.first.id })
-            .map { it.first }
-    else filtered
+    return newestRecords(filtered)
 }
+
+internal fun newestRecords(records: List<LocalRecord>): List<LocalRecord> =
+    records
+        .map { it to Instant.parse(it.createdAt) }
+        .sortedWith(
+            compareByDescending<Pair<LocalRecord, Instant>> { it.second }
+                .thenByDescending { it.first.id }
+        )
+        .map { it.first }

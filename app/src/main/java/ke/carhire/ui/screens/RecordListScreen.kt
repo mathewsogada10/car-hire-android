@@ -7,11 +7,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -19,13 +21,17 @@ import androidx.compose.ui.unit.dp
 import ke.carhire.LocalRecord
 import ke.carhire.ui.components.DateField
 import ke.carhire.ui.components.ErrorText
+import ke.carhire.ui.components.ExcelExportButton
 import ke.carhire.ui.components.LocalDisplayTimeZone
+import ke.carhire.ui.components.Pagination
 import ke.carhire.ui.components.RecordCard
 import ke.carhire.ui.components.RecordSummaries
 import ke.carhire.ui.components.StatusFilter
 import ke.carhire.ui.components.filterRecords
 import ke.carhire.ui.components.filteredAmountTotal
 import ke.carhire.ui.components.money
+import ke.carhire.ui.components.recordSpreadsheet
+import ke.carhire.ui.components.rememberListingPage
 import ke.carhire.ui.editor.Forms
 
 @Composable
@@ -65,8 +71,7 @@ fun ColumnScope.RecordListScreen(
             onStatus,
             Modifier.fillMaxWidth().padding(horizontal = 16.dp),
         )
-    if (kind == "hires")
-        Text("Ordered by planned pickup (earliest first)", Modifier.padding(horizontal = 16.dp))
+    Text("Newest records first (creation time)", Modifier.padding(horizontal = 16.dp))
     if (kind in listOf("hires", "payments", "expenses", "maintenance", "readings", "damages"))
         Row(
             Modifier.padding(horizontal = 16.dp),
@@ -76,7 +81,17 @@ fun ColumnScope.RecordListScreen(
             DateField(to, onTo, label = "Through", modifier = Modifier.weight(1f))
         }
     ErrorText(error)
-    val filtered = filterRecords(all, kind, query, status, from, to, zone)
+    val filtered =
+        remember(all, kind, query, status, from, to, zone) {
+            filterRecords(all, kind, query, status, from, to, zone)
+        }
+    val page = rememberListingPage(filtered.size, listOf(kind, query, status, from, to, zone.id))
+    val visible = page.items(filtered)
+    val listState = rememberLazyListState()
+    LaunchedEffect(page.index, kind, query, status, from, to) { listState.scrollToItem(0) }
+    ExcelExportButton(kind, visible.size, filtered.size) {
+        recordSpreadsheet(if (it) filtered else visible)
+    }
     if (kind in listOf("hires", "payments", "expenses")) {
         val total = filteredAmountTotal(kind, filtered)
         Text(
@@ -92,9 +107,11 @@ fun ColumnScope.RecordListScreen(
     }
     LazyColumn(
         Modifier.weight(1f).padding(16.dp).testTag("record-list"),
+        state = listState,
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         if (filtered.isEmpty()) item { Text("No matching records. Add one or adjust filters.") }
-        items(filtered, key = { it.id }) { row -> RecordCard(row, summaries, onEdit, onDelete) }
+        items(visible, key = { it.id }) { row -> RecordCard(row, summaries, onEdit, onDelete) }
     }
+    Pagination(page)
 }

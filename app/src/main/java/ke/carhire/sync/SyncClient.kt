@@ -236,5 +236,6 @@ class SyncClient(
             size = n.amount("size"),
             sha256 = n.text("sha256"),
             syncState = "Synced",
+            createdAt = n.text("createdAt"),
         )
 }

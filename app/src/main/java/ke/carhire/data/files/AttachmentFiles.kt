@@ -55,6 +55,7 @@ class AttachmentFiles(private val context: Context, private val repository: Repo
                 mime,
                 content.size.toLong(),
                 Crypto.sha(content),
+                createdAt = ke.carhire.util.now(),
             )
         repository.db.withTransaction {
             require(repository.dao.find(parentId)?.deletedAt == null)

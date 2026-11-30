@@ -3,6 +3,7 @@ package ke.carhire
 import android.content.Context
 import android.net.Uri
 import androidx.room.Room
+import androidx.room.testing.MigrationTestHelper
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
@@ -20,6 +21,9 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class OfflineDatabaseTest {
+    @get:Rule
+    val migrations =
+        MigrationTestHelper(InstrumentationRegistry.getInstrumentation(), CarDatabase::class.java)
     private lateinit var db: CarDatabase
     private lateinit var repository: Repository
     private lateinit var context: Context
@@ -34,6 +38,36 @@ class OfflineDatabaseTest {
     @After
     fun close() {
         db.close()
+    }
+
+    @Test
+    fun attachmentCreationMigrationPreservesExistingRecordsAndMetadata() {
+        val name = "listing-migration-${uuid()}"
+        try {
+            migrations.createDatabase(name, 1).use { old ->
+                old.execSQL(
+                    "INSERT INTO records(id,kind,revision,payload,createdAt,updatedAt,syncState) VALUES ('record','customers',1,'{}','2026-01-01T00:00:00Z','2026-01-01T00:00:00Z','Synced')"
+                )
+                old.execSQL(
+                    "INSERT INTO attachments(id,parentId,filename,mime,size,sha256,syncState) VALUES ('attachment','record','receipt.pdf','application/pdf',123,'hash','Synced')"
+                )
+            }
+            migrations.runMigrationsAndValidate(name, 2, true).use { migrated ->
+                migrated.query("SELECT id,filename,createdAt FROM attachments").use { cursor ->
+                    assertTrue(cursor.moveToFirst())
+                    assertEquals("attachment", cursor.getString(0))
+                    assertEquals("receipt.pdf", cursor.getString(1))
+                    assertEquals("", cursor.getString(2))
+                    assertFalse(cursor.moveToNext())
+                }
+                migrated.query("SELECT count(*) FROM records").use { cursor ->
+                    assertTrue(cursor.moveToFirst())
+                    assertEquals(1, cursor.getInt(0))
+                }
+            }
+        } finally {
+            context.deleteDatabase(name)
+        }
     }
 
     @Test

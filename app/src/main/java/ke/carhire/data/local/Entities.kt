@@ -1,5 +1,6 @@
 package ke.carhire
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
@@ -13,7 +14,10 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 
 @Serializable
-@Entity(tableName = "records", indices = [Index("kind"), Index("updatedAt")])
+@Entity(
+    tableName = "records",
+    indices = [Index("kind"), Index("updatedAt"), Index(value = ["createdAt", "id"])],
+)
 data class LocalRecord(
     @PrimaryKey val id: String,
     val kind: String,
@@ -72,4 +76,5 @@ data class LocalAttachment(
     val size: Long,
     val sha256: String,
     val syncState: String = "Pending Upload",
+    @ColumnInfo(defaultValue = "''") val createdAt: String = "",
 )

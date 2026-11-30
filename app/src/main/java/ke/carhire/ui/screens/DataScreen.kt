@@ -33,7 +33,11 @@ import ke.carhire.data.repository.Repository
 import ke.carhire.security.Vault
 import ke.carhire.ui.components.DateField
 import ke.carhire.ui.components.ErrorText
+import ke.carhire.ui.components.ExcelExportButton
 import ke.carhire.ui.components.LocalDisplayTimeZone
+import ke.carhire.ui.components.Pagination
+import ke.carhire.ui.components.evidenceSpreadsheet
+import ke.carhire.ui.components.rememberListingPage
 import ke.carhire.util.BusinessDateTime
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -58,6 +62,8 @@ fun DataScreen(repository: Repository) {
     var restoreBytes by remember { mutableStateOf<ByteArray?>(null) }
     var preview by remember { mutableStateOf<PurgePreview?>(null) }
     var exports by remember { mutableStateOf<List<Evidence>>(emptyList()) }
+    val exportPage = rememberListingPage(exports.size)
+    val visibleExports = exportPage.items(exports)
     LaunchedEffect(status) {
         exports = repository.dao.evidence().filter { it.kind == "export-created" }
     }
@@ -163,7 +169,10 @@ fun DataScreen(repository: Repository) {
             Text("Create portable ZIP")
         }
         Text("Export history", style = MaterialTheme.typography.titleMedium)
-        exports.take(10).forEach { e ->
+        ExcelExportButton("export-history", visibleExports.size, exports.size) {
+            evidenceSpreadsheet(if (it) exports else visibleExports)
+        }
+        visibleExports.forEach { e ->
             TextButton(
                 onClick = {
                     exportId = e.id
@@ -173,6 +182,7 @@ fun DataScreen(repository: Repository) {
                 Text("${BusinessDateTime.display(e.createdAt, zone)} | ${e.id.take(8)}")
             }
         }
+        Pagination(exportPage, "Export history")
         OutlinedTextField(
             exportId,
             {

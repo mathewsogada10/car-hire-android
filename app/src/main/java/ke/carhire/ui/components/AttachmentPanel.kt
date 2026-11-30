@@ -33,6 +33,8 @@ fun AttachmentPanel(parentId: String, repository: Repository) {
     var selected by remember { mutableStateOf<LocalAttachment?>(null) }
     var busy by remember { mutableStateOf(false) }
     val storage = remember { AttachmentFiles(context, repository) }
+    val page = rememberListingPage(attachments.size, parentId)
+    val visible = page.items(attachments)
     LaunchedEffect(parentId, refresh) {
         attachments = repository.dao.attachments().filter { it.parentId == parentId }
     }
@@ -77,7 +79,15 @@ fun AttachmentPanel(parentId: String, repository: Repository) {
         ) {
             Text("Attach PDF / photo (private offline storage)")
         }
-        attachments.forEach { a ->
+        ExcelExportButton("attachments", visible.size, attachments.size) { allRows ->
+            ExcelTable(
+                listOf("ID", "Filename", "Type", "Size (bytes)", "SHA-256", "Sync state"),
+                (if (allRows) attachments else visible).map {
+                    listOf(it.id, it.filename, it.mime, it.size, it.sha256, it.syncState)
+                },
+            )
+        }
+        visible.forEach { a ->
             TextButton(
                 onClick = {
                     selected = a
@@ -87,5 +97,6 @@ fun AttachmentPanel(parentId: String, repository: Repository) {
                 Text("${a.filename} | ${a.syncState} | Save copy")
             }
         }
+        Pagination(page, "Attachments")
     }
 }

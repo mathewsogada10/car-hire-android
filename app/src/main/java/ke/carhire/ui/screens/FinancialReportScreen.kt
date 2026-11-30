@@ -34,6 +34,9 @@ fun FinancialReportScreen(all: List<LocalRecord>) {
     val vehicles = remember(all) { VehicleChoices(all) }
     val calculation =
         rememberReportCalculation(all, from, to, vehicle, MonthlyFinancials::calculate)
+    val months = calculation?.getOrNull().orEmpty().asReversed()
+    val page = rememberListingPage(months.size, listOf(from, to, vehicle))
+    val visible = page.items(months)
     LazyColumn(Modifier.testTag("financial-report"), contentPadding = PaddingValues(16.dp)) {
         item {
             Column {
@@ -57,14 +60,34 @@ fun FinancialReportScreen(all: List<LocalRecord>) {
                 }
             }
         }
-        calculation?.getOrNull()?.let { months ->
+        calculation?.getOrNull()?.let { chartMonths ->
             item {
-                FinancialLineChart(months, selectedSeries) { selected ->
+                FinancialLineChart(chartMonths, selectedSeries) { selected ->
                     selectedSeriesNames = selected.map { it.name }
                 }
             }
-            item { Text("Monthly amounts (KES)", style = MaterialTheme.typography.titleLarge) }
-            items(months, key = { it.month.toString() }) { month ->
+            item {
+                Text("Monthly amounts (KES)", style = MaterialTheme.typography.titleLarge)
+                ExcelExportButton("monthly-financials", visible.size, months.size) { allRows ->
+                    ExcelTable(
+                        listOf(
+                            "Month",
+                            "Payments received (KES)",
+                            "Paid expenses (KES)",
+                            "Net profit (KES)",
+                        ),
+                        (if (allRows) months else visible).map { month ->
+                            listOf(
+                                month.month.toString(),
+                                java.math.BigDecimal.valueOf(month.paymentsReceivedMinor, 2),
+                                java.math.BigDecimal.valueOf(month.expensesPaidMinor, 2),
+                                java.math.BigDecimal.valueOf(month.netProfitMinor, 2),
+                            )
+                        },
+                    )
+                }
+            }
+            items(visible, key = { it.month.toString() }) { month ->
                 Card(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
                     Column(Modifier.padding(16.dp)) {
                         Text(month.month.toString(), style = MaterialTheme.typography.titleMedium)
@@ -74,6 +97,7 @@ fun FinancialReportScreen(all: List<LocalRecord>) {
                     }
                 }
             }
+            item { Pagination(page, "Monthly amounts") }
         }
     }
 }

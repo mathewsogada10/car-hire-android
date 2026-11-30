@@ -8,13 +8,18 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface CarDao {
-    @Query("SELECT * FROM attachments") suspend fun attachments(): List<LocalAttachment>
+    // Legacy attachments have no timestamp; keep their original local insertion order.
+    @Query(
+        "SELECT * FROM attachments ORDER BY createdAt DESC,CASE WHEN createdAt='' THEN rowid END DESC,id DESC"
+    )
+    suspend fun attachments(): List<LocalAttachment>
 
     @Upsert suspend fun attachment(value: LocalAttachment)
 
     @Query("DELETE FROM attachments") suspend fun clearAttachments()
 
-    @Query("SELECT * FROM records ORDER BY updatedAt DESC") fun observe(): Flow<List<LocalRecord>>
+    @Query("SELECT * FROM records ORDER BY createdAt DESC,id DESC")
+    fun observe(): Flow<List<LocalRecord>>
 
     @Query("SELECT * FROM records ORDER BY kind,id") suspend fun all(): List<LocalRecord>
 
@@ -32,7 +37,8 @@ interface CarDao {
 
     @Query("DELETE FROM outbox") suspend fun clearOperations()
 
-    @Query("SELECT * FROM evidence ORDER BY createdAt DESC") suspend fun evidence(): List<Evidence>
+    @Query("SELECT * FROM evidence ORDER BY createdAt DESC,id DESC")
+    suspend fun evidence(): List<Evidence>
 
     @Insert suspend fun evidence(item: Evidence)
 

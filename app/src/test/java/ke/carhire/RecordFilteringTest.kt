@@ -37,15 +37,45 @@ class RecordFilteringTest {
     }
 
     @Test
-    fun pickupOrderingUsesInstantsAndDeterministicIdsRatherThanTimestampText() {
+    fun creationOrderingUsesInstantsAndDescendingIdsRegardlessOfPickupOrEdits() {
         val rows =
             listOf(
-                hire("c", "Booked", "2026-01-02T00:00:00.500Z"),
-                hire("b", "Booked", "2026-01-02T00:00:00Z"),
-                hire("a", "Booked", "2026-01-02T03:00:00+03:00"),
-                hire("d", "Booked", "2026-01-01T22:00:00Z"),
+                hire("c", "Booked", "2020-01-01T00:00:00Z")
+                    .copy(createdAt = "2026-01-02T00:00:00.500Z"),
+                hire("b", "Booked", "2027-01-01T00:00:00Z")
+                    .copy(createdAt = "2026-01-02T00:00:00Z"),
+                hire("a", "Booked", "2028-01-01T00:00:00Z")
+                    .copy(createdAt = "2026-01-02T03:00:00+03:00"),
+                hire("d", "Booked", "2029-01-01T00:00:00Z")
+                    .copy(createdAt = "2026-01-01T22:00:00Z", updatedAt = "2030-01-01T00:00:00Z"),
             )
-        assertEquals(listOf("d", "a", "b", "c"), filtered(rows).map { it.id })
+        assertEquals(listOf("c", "b", "a", "d"), filtered(rows).map { it.id })
+        for (kind in
+            listOf(
+                "vehicles",
+                "customers",
+                "payments",
+                "expenses",
+                "maintenance",
+                "readings",
+                "damages",
+                "reminders",
+                "categories",
+            )) {
+            assertEquals(
+                listOf("c", "b", "a", "d"),
+                filterRecords(
+                        rows.map { it.copy(kind = kind) },
+                        kind,
+                        "",
+                        "",
+                        "",
+                        "",
+                        ZoneId.of("UTC"),
+                    )
+                    .map { it.id },
+            )
+        }
     }
 
     @Test

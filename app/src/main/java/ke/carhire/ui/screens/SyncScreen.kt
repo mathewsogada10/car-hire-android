@@ -27,9 +27,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import ke.carhire.LocalRecord
+import ke.carhire.Operation
 import ke.carhire.data.repository.Repository
 import ke.carhire.security.Vault
 import ke.carhire.sync.SyncClient
+import ke.carhire.ui.components.*
 import ke.carhire.ui.components.ErrorText
 import ke.carhire.ui.components.LocalDisplayTimeZone
 import ke.carhire.ui.components.title
@@ -53,10 +55,22 @@ fun SyncScreen(repository: Repository, all: List<LocalRecord>) {
     var status by remember { mutableStateOf(SyncStatus("")) }
     var reason by remember { mutableStateOf("") }
     var health by remember { mutableStateOf("") }
+    var failures by remember { mutableStateOf<List<Operation>>(emptyList()) }
+    val conflicts = remember(all) { newestRecords(all.filter { it.syncState == "Conflict" }) }
+    val conflictPage = rememberListingPage(conflicts.size)
+    val visibleConflicts = conflictPage.items(conflicts)
+    val failurePage = rememberListingPage(failures.size)
+    val visibleFailures = failurePage.items(failures)
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     LaunchedEffect(all, status, zone) {
         val ops = repository.dao.operations()
+        failures =
+            ops.filter { it.error != null }
+                .sortedWith(
+                    compareByDescending<Operation> { java.time.Instant.parse(it.createdAt) }
+                        .thenByDescending { it.id }
+                )
         val lastSync =
             repository.dao.meta("lastSync")?.value?.let { BusinessDateTime.display(it, zone) }
                 ?: "Never"
@@ -64,7 +78,7 @@ fun SyncScreen(repository: Repository, all: List<LocalRecord>) {
             repository.dao.meta("lastBackup")?.value?.let { BusinessDateTime.display(it, zone) }
                 ?: "Never"
         health =
-            "Pending: ${ops.count { it.state == "Pending" || it.state == "Syncing" }} | Errors: ${ops.count { it.state == "Error" }} | Conflicts: ${all.count { it.syncState == "Conflict" }}\nLast sync: $lastSync\nLast backup: $lastBackup\nFree storage: ${context.filesDir.usableSpace / 1024 / 1024} MiB\n${repository.dao.meta("syncError")?.value.orEmpty()}\n${ops.filter { it.error != null }.joinToString("\n") { "${it.entityId.take(8)}: ${it.error}" }}"
+            "Pending: ${ops.count { it.state == "Pending" || it.state == "Syncing" }} | Errors: ${ops.count { it.state == "Error" }} | Conflicts: ${all.count { it.syncState == "Conflict" }}\nLast sync: $lastSync\nLast backup: $lastBackup\nFree storage: ${context.filesDir.usableSpace / 1024 / 1024} MiB\n${repository.dao.meta("syncError")?.value.orEmpty()}"
     }
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
@@ -75,6 +89,28 @@ fun SyncScreen(repository: Repository, all: List<LocalRecord>) {
             "Sync is optional. All business records are saved locally first. Configure an HTTPS backend to enable sync."
         )
         Text(health)
+        Text("Sync errors", style = MaterialTheme.typography.titleMedium)
+        ExcelExportButton("sync-errors", visibleFailures.size, failures.size) { allRows ->
+            ExcelTable(
+                listOf(
+                    "Operation ID",
+                    "Record ID",
+                    "Created at (UTC)",
+                    "State",
+                    "Attempts",
+                    "Error",
+                ),
+                (if (allRows) failures else visibleFailures).map {
+                    listOf(it.id, it.entityId, it.createdAt, it.state, it.attempts, it.error)
+                },
+            )
+        }
+        visibleFailures.forEach {
+            Text(
+                "${BusinessDateTime.display(it.createdAt, zone)} | ${it.entityId.take(8)}: ${it.error}"
+            )
+        }
+        Pagination(failurePage, "Sync errors")
         ErrorText(error)
         Text(
             status.message +
@@ -148,40 +184,43 @@ fun SyncScreen(repository: Repository, all: List<LocalRecord>) {
             label = { Text("Resolution reason (required)") },
             modifier = Modifier.fillMaxWidth(),
         )
-        all.filter { it.syncState == "Conflict" }
-            .forEach { row ->
-                Text("${row.kind}: ${title(row, zone)}")
-                Text(BusinessDateTime.displayPayload(row.payload, zone))
-                Row {
-                    TextButton(
-                        onClick = {
-                            scope.launch {
-                                try {
-                                    repository.resolve(row.id, true, reason)
-                                    status = SyncStatus("Server version kept")
-                                } catch (e: Exception) {
-                                    error = e.message ?: "Resolution failed"
-                                }
+        ExcelExportButton("sync-conflicts", visibleConflicts.size, conflicts.size) {
+            recordSpreadsheet(if (it) conflicts else visibleConflicts)
+        }
+        visibleConflicts.forEach { row ->
+            Text("${row.kind}: ${title(row, zone)}")
+            Text(BusinessDateTime.displayPayload(row.payload, zone))
+            Row {
+                TextButton(
+                    onClick = {
+                        scope.launch {
+                            try {
+                                repository.resolve(row.id, true, reason)
+                                status = SyncStatus("Server version kept")
+                            } catch (e: Exception) {
+                                error = e.message ?: "Resolution failed"
                             }
                         }
-                    ) {
-                        Text("Keep server")
                     }
-                    TextButton(
-                        onClick = {
-                            scope.launch {
-                                try {
-                                    repository.resolve(row.id, false, reason)
-                                    status = SyncStatus("Local version queued as a new revision")
-                                } catch (e: Exception) {
-                                    error = e.message ?: "Resolution failed"
-                                }
+                ) {
+                    Text("Keep server")
+                }
+                TextButton(
+                    onClick = {
+                        scope.launch {
+                            try {
+                                repository.resolve(row.id, false, reason)
+                                status = SyncStatus("Local version queued as a new revision")
+                            } catch (e: Exception) {
+                                error = e.message ?: "Resolution failed"
                             }
                         }
-                    ) {
-                        Text("Keep local (new revision)")
                     }
+                ) {
+                    Text("Keep local (new revision)")
                 }
             }
+        }
+        Pagination(conflictPage, "Sync conflicts")
     }
 }
