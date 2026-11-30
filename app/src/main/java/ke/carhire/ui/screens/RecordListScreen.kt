@@ -90,7 +90,7 @@ fun ColumnScope.RecordListScreen(
     val listState = rememberLazyListState()
     LaunchedEffect(page.index, kind, query, status, from, to) { listState.scrollToItem(0) }
     ExcelExportButton(kind, visible.size, filtered.size) {
-        recordSpreadsheet(if (it) filtered else visible)
+        recordSpreadsheet(if (it) filtered else visible, all, zone)
     }
     if (kind in listOf("hires", "payments", "expenses")) {
         val total = filteredAmountTotal(kind, filtered)

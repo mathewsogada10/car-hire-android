@@ -10,9 +10,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
 import java.math.BigDecimal
+import java.time.ZoneId
 import ke.carhire.Evidence
 import ke.carhire.LocalRecord
 import ke.carhire.export.Spreadsheet
+import ke.carhire.ui.editor.Forms
+import ke.carhire.ui.editor.ReferenceChoices
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -26,15 +29,21 @@ internal fun evidenceSpreadsheet(rows: List<Evidence>) =
         rows.map { listOf(it.id, it.createdAt, it.kind, it.payload) },
     )
 
-internal fun recordSpreadsheet(rows: List<LocalRecord>): ExcelTable {
+internal fun recordSpreadsheet(
+    rows: List<LocalRecord>,
+    records: List<LocalRecord>,
+    zone: ZoneId,
+): ExcelTable {
     val fields = rows.flatMap { it.data().keys }.toSortedSet().toList()
+    val references = ReferenceChoices(records, zone)
+    val referenceFields =
+        Forms.fields.values.flatten().filter { it.reference.isNotEmpty() }.associateBy { it.key }
     val headers =
         listOf("Record ID", "Created at (UTC)", "Updated at (UTC)", "Revision") +
             fields.map {
-                (if (it.endsWith("Minor")) it.removeSuffix("Minor") + " (KES)" else it).replace(
-                    Regex("([a-z])([A-Z])"),
-                    "$1 $2",
-                )
+                referenceFields[it]?.label
+                    ?: (if (it.endsWith("Minor")) it.removeSuffix("Minor") + " (KES)" else it)
+                        .replace(Regex("([a-z])([A-Z])"), "$1 $2")
             }
     return ExcelTable(
         headers,
@@ -45,8 +54,16 @@ internal fun recordSpreadsheet(rows: List<LocalRecord>): ExcelTable {
                 listOf(row.id, row.createdAt, row.updatedAt, row.revision) +
                     fields.map { key ->
                         val value = data[key]
+                        val reference = referenceFields[key]
                         when {
                             value == null || value is JsonNull -> null
+                            reference != null -> {
+                                val id = value.jsonPrimitive.contentOrNull.orEmpty()
+                                if (id.isBlank()) null
+                                else
+                                    references.label(reference.reference, id)
+                                        ?: "${reference.label} unavailable ($id)"
+                            }
                             value !is JsonPrimitive -> value.toString()
                             value.isString -> value.content
                             value.booleanOrNull != null -> value.booleanOrNull

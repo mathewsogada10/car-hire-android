@@ -185,7 +185,7 @@ fun SyncScreen(repository: Repository, all: List<LocalRecord>) {
             modifier = Modifier.fillMaxWidth(),
         )
         ExcelExportButton("sync-conflicts", visibleConflicts.size, conflicts.size) {
-            recordSpreadsheet(if (it) conflicts else visibleConflicts)
+            recordSpreadsheet(if (it) conflicts else visibleConflicts, all, zone)
         }
         visibleConflicts.forEach { row ->
             Text("${row.kind}: ${title(row, zone)}")
