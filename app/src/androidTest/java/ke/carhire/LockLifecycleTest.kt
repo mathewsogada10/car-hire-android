@@ -58,13 +58,20 @@ class LockLifecycleTest {
         }
     }
 
-    private fun unlock(scenario: ActivityScenario<MainActivity>) {
+    private fun unlock(scenario: ActivityScenario<MainActivity>, expandFilters: Boolean = true) {
         awaitLock(true)
         compose.onNodeWithText("PIN").performTextReplacement("527491")
         compose.onNodeWithText("Unlock").performClick()
         awaitLock(false)
         hideKeyboard(scenario)
         compose.onNodeWithText("Fleet overview").assertIsDisplayed()
+        if (expandFilters) showFilters()
+    }
+
+    private fun showFilters() {
+        val toggle = compose.onNodeWithTag("filter-toggle")
+        if (toggle.fetchSemanticsNode().config[SemanticsProperties.StateDescription] == "Collapsed")
+            toggle.performClick()
     }
 
     private fun hideKeyboard(scenario: ActivityScenario<MainActivity>) {
@@ -184,6 +191,7 @@ class LockLifecycleTest {
                 )
                 .performClick()
             compose.onNodeWithTag("workspace-page-title").assertTextEquals("Financial report")
+            showFilters()
             compose
                 .onNode(hasText("From YYYY-MM-DD") and hasSetTextAction())
                 .performTextReplacement("2025-07-01")
@@ -286,12 +294,7 @@ class LockLifecycleTest {
                 .onNode(hasText("From YYYY-MM-DD") and hasSetTextAction())
                 .assertTextContains("2025-08-01")
             hideKeyboard(scenario)
-            compose.waitUntil(10000) {
-                var focused = false
-                scenario.onActivity { focused = it.hasWindowFocus() }
-                focused
-            }
-            shell("input keyevent 4")
+            scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
             compose.waitUntil(10000) {
                 compose.onAllNodesWithText("Fleet overview").fetchSemanticsNodes().isNotEmpty()
             }
@@ -459,6 +462,7 @@ class LockLifecycleTest {
                 saved.data().text("plannedEnd"),
                 saved.data().text("actualEnd"),
             )
+            showFilters()
             compose.onNodeWithText("Search records").performTextReplacement(vehicle)
             hideKeyboard(scenario)
             compose.onNodeWithText("Open").performScrollTo().assertIsDisplayed().performClick()
@@ -613,6 +617,7 @@ class LockLifecycleTest {
             compose
                 .onNode(hasText("Hires") and hasAnyAncestor(hasTestTag("workspace-navigation")))
                 .performClick()
+            showFilters()
             compose.onNodeWithText("Search records").performTextReplacement(fixture.vehicle)
             hideKeyboard(scenario)
             compose.onNodeWithText("Open").performScrollTo().assertIsDisplayed().performClick()
@@ -751,11 +756,16 @@ class LockLifecycleTest {
             awaitAmount("Net profit (cash basis)", total.netProfitMinor)
             for ((fixture, expected) in listOf(first to 11100L, second to 22200L)) {
                 compose.onNodeWithTag("financial-report").performScrollToIndex(0)
+                showFilters()
                 compose
                     .onNodeWithTag("dashboard-vehicle-search")
+                    .performScrollTo()
                     .performTextReplacement(fixture.registration)
                 hideKeyboard(scenario)
-                compose.onNodeWithTag("dashboard-vehicle-${fixture.vehicle}").performClick()
+                compose
+                    .onNodeWithTag("dashboard-vehicle-${fixture.vehicle}")
+                    .performScrollTo()
+                    .performClick()
                 compose
                     .onNodeWithTag("dashboard-selected-vehicle")
                     .assertTextEquals("Report vehicle: ${fixture.registration}")
@@ -771,7 +781,7 @@ class LockLifecycleTest {
             awaitAmount("Payments received", 222000L)
             awaitAmount("Net profit (cash basis)", 199800L)
             compose.onNodeWithTag("financial-report").performScrollToIndex(0)
-            compose.onNodeWithText("All vehicles").performClick()
+            compose.onNodeWithText("All vehicles").performScrollTo().performClick()
             showMonth()
             awaitAmount("Paid expenses", total.expensesPaidMinor)
             awaitAmount("Payments received", total.paymentsReceivedMinor)
@@ -957,6 +967,7 @@ class LockLifecycleTest {
             compose
                 .onNode(hasText("Hires") and hasAnyAncestor(hasTestTag("workspace-navigation")))
                 .performClick()
+            showFilters()
             compose.onNodeWithText("Search records").performTextReplacement(marker)
             hideKeyboard(scenario)
             compose.onNodeWithTag("record-status-filter").performClick()
@@ -992,6 +1003,25 @@ class LockLifecycleTest {
                     .performScrollToNode(hasTestTag("record-${fixture.hire}"))
                 compose.onNodeWithTag("record-${fixture.hire}").assertIsDisplayed()
             }
+            compose.onNodeWithTag("filter-toggle").performClick()
+            compose.onNodeWithText("Search records").assertDoesNotExist()
+            compose.onNodeWithTag("filter-summary").assertTextContains(marker, substring = true)
+            scenario.recreate()
+            awaitLock(false)
+            compose.onNodeWithText("Search records").assertDoesNotExist()
+            compose.onNodeWithTag("filter-summary").assertTextContains(marker, substring = true)
+            showFilters()
+            compose.onNodeWithText("Search records").assertTextContains(marker)
+            compose.onNodeWithText("Clear").performClick()
+            compose.onNodeWithTag("filter-summary").assertTextEquals("All records")
+            org.junit.Assert.assertEquals(
+                "",
+                compose
+                    .onNodeWithText("Search records")
+                    .fetchSemanticsNode()
+                    .config[SemanticsProperties.EditableText]
+                    .text,
+            )
         }
     }
 }

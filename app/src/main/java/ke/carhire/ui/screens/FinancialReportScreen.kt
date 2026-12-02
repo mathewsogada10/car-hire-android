@@ -26,6 +26,7 @@ fun FinancialReportScreen(all: List<LocalRecord>) {
     var from by rememberSaveable { mutableStateOf("${today.year}-01-01") }
     var to by rememberSaveable { mutableStateOf(today.toString()) }
     var vehicle by rememberSaveable { mutableStateOf("") }
+    var filtersExpanded by rememberSaveable { mutableStateOf(false) }
     var selectedSeriesNames by rememberSaveable {
         mutableStateOf(FinancialChartSeries.entries.map { it.name })
     }
@@ -44,9 +45,27 @@ fun FinancialReportScreen(all: List<LocalRecord>) {
                 Text(
                     "Cash basis (KES): received payments less refunds, paid expenses, and net profit = payments - expenses. Security deposits are excluded."
                 )
-                DateField(from, { from = it }, "From YYYY-MM-DD")
-                DateField(to, { to = it }, "Through YYYY-MM-DD")
-                VehicleFilter(vehicles, vehicle) { vehicle = it }
+                FilterSection(
+                    listOfNotNull(
+                        "From: $from",
+                        "Through: $to",
+                        vehicle
+                            .takeIf { it.isNotEmpty() }
+                            ?.let { vehicles.selected(it)?.label ?: "Vehicle unavailable" },
+                    ),
+                    onClear = {
+                        from = "${today.year}-01-01"
+                        to = today.toString()
+                        vehicle = ""
+                    },
+                    clearLabel = "Reset",
+                    expanded = filtersExpanded,
+                    onExpandedChange = { filtersExpanded = it },
+                ) {
+                    DateField(from, { from = it }, "From YYYY-MM-DD")
+                    DateField(to, { to = it }, "Through YYYY-MM-DD")
+                    VehicleFilter(vehicles, vehicle) { vehicle = it }
+                }
                 Text(
                     "Any financial year is supported. First and last months use only the selected dates; empty months show zero."
                 )

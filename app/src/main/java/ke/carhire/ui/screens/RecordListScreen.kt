@@ -1,6 +1,7 @@
 package ke.carhire.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,7 +15,11 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -22,6 +27,7 @@ import ke.carhire.LocalRecord
 import ke.carhire.ui.components.DateField
 import ke.carhire.ui.components.ErrorText
 import ke.carhire.ui.components.ExcelExportButton
+import ke.carhire.ui.components.FilterSection
 import ke.carhire.ui.components.LocalDisplayTimeZone
 import ke.carhire.ui.components.Pagination
 import ke.carhire.ui.components.RecordCard
@@ -52,34 +58,51 @@ fun ColumnScope.RecordListScreen(
     onDelete: (LocalRecord) -> Unit,
 ) {
     val zone = LocalDisplayTimeZone.current
+    var filtersExpanded by rememberSaveable(kind) { mutableStateOf(false) }
     val summaries = remember(all, zone) { RecordSummaries(all, zone) }
     Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.SpaceBetween) {
         Text(Forms.titles[kind].orEmpty(), style = MaterialTheme.typography.titleLarge)
         Button(onClick = onAdd) { Text(if (kind == "settings") "Configure" else "+ Add") }
     }
-    OutlinedTextField(
-        query,
-        onQuery,
-        label = { Text("Search records") },
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-    )
     val statuses = Forms.fields.getValue(kind).firstOrNull { it.key == "status" }?.options.orEmpty()
-    if (statuses.isNotEmpty())
-        StatusFilter(
-            status,
-            statuses,
-            onStatus,
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+    val dated =
+        kind in listOf("hires", "payments", "expenses", "maintenance", "readings", "damages")
+    val fields: @Composable ColumnScope.() -> Unit = {
+        OutlinedTextField(
+            query,
+            onQuery,
+            label = { Text("Search records") },
+            modifier = Modifier.fillMaxWidth(),
         )
+        if (statuses.isNotEmpty()) StatusFilter(status, statuses, onStatus, Modifier.fillMaxWidth())
+        if (dated)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                DateField(from, onFrom, label = "From", modifier = Modifier.weight(1f))
+                DateField(to, onTo, label = "Through", modifier = Modifier.weight(1f))
+            }
+    }
+    if (dated)
+        FilterSection(
+            expanded = filtersExpanded,
+            onExpandedChange = { filtersExpanded = it },
+            activeFilters =
+                listOfNotNull(
+                    query.takeIf { it.isNotBlank() }?.let { "Search: $it" },
+                    status.takeIf { it.isNotBlank() }?.let { "Status: $it" },
+                    from.takeIf { it.isNotBlank() }?.let { "From: $it" },
+                    to.takeIf { it.isNotBlank() }?.let { "Through: $it" },
+                ),
+            onClear = {
+                onQuery("")
+                onStatus("")
+                onFrom("")
+                onTo("")
+            },
+            modifier = Modifier.padding(horizontal = 16.dp),
+            content = fields,
+        )
+    else Column(Modifier.padding(horizontal = 16.dp), content = fields)
     Text("Newest records first (creation time)", Modifier.padding(horizontal = 16.dp))
-    if (kind in listOf("hires", "payments", "expenses", "maintenance", "readings", "damages"))
-        Row(
-            Modifier.padding(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            DateField(from, onFrom, label = "From", modifier = Modifier.weight(1f))
-            DateField(to, onTo, label = "Through", modifier = Modifier.weight(1f))
-        }
     ErrorText(error)
     val filtered =
         remember(all, kind, query, status, from, to, zone) {

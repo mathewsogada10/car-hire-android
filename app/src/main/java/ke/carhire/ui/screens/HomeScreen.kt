@@ -24,6 +24,7 @@ import ke.carhire.LocalRecord
 import ke.carhire.domain.rules.Rules
 import ke.carhire.ui.components.DateField
 import ke.carhire.ui.components.ErrorText
+import ke.carhire.ui.components.FilterSection
 import ke.carhire.ui.components.VehicleChoices
 import ke.carhire.ui.components.VehicleFilter
 import ke.carhire.ui.components.money
@@ -31,11 +32,11 @@ import ke.carhire.ui.components.rememberReportCalculation
 
 @Composable
 fun Home(all: List<LocalRecord>) {
-    var from by rememberSaveable { mutableStateOf("${LocalDate.now().year}-01-01") }
-    var to by rememberSaveable {
-        mutableStateOf(LocalDate.now(ZoneId.of("Africa/Nairobi")).toString())
-    }
+    val today = remember { LocalDate.now(ZoneId.of("Africa/Nairobi")) }
+    var from by rememberSaveable { mutableStateOf("${today.year}-01-01") }
+    var to by rememberSaveable { mutableStateOf(today.toString()) }
     var vehicle by rememberSaveable { mutableStateOf("") }
+    var filtersExpanded by rememberSaveable { mutableStateOf(false) }
     val vehicles = remember(all) { VehicleChoices(all) }
     val calculation = rememberReportCalculation(all, from, to, vehicle, Rules::financials)
     val result = calculation?.getOrNull()
@@ -44,9 +45,27 @@ fun Home(all: List<LocalRecord>) {
         Text(
             "KES | Nairobi | Revenue: actual-return date. Cash: received date. Deposits are separate."
         )
-        DateField(from, { from = it }, "From YYYY-MM-DD")
-        DateField(to, { to = it }, "Through YYYY-MM-DD")
-        VehicleFilter(vehicles, vehicle) { vehicle = it }
+        FilterSection(
+            listOfNotNull(
+                "From: $from",
+                "Through: $to",
+                vehicle
+                    .takeIf { it.isNotEmpty() }
+                    ?.let { vehicles.selected(it)?.label ?: "Vehicle unavailable" },
+            ),
+            onClear = {
+                from = "${today.year}-01-01"
+                to = today.toString()
+                vehicle = ""
+            },
+            clearLabel = "Reset",
+            expanded = filtersExpanded,
+            onExpandedChange = { filtersExpanded = it },
+        ) {
+            DateField(from, { from = it }, "From YYYY-MM-DD")
+            DateField(to, { to = it }, "Through YYYY-MM-DD")
+            VehicleFilter(vehicles, vehicle) { vehicle = it }
+        }
         if (calculation == null) Text("Calculating...")
         calculation?.exceptionOrNull()?.let { ErrorText("Cannot calculate report: ${it.message}") }
         if (all.any { it.syncState == "Purged Locally" })

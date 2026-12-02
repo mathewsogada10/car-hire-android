@@ -12,6 +12,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -37,6 +38,12 @@ fun LockScreen(activity: FragmentActivity, onUnlocked: () -> Unit) {
     var error by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var exists by remember { mutableStateOf(vault.hasPin()) }
+    var recovering by remember { mutableStateOf(false) }
+    var recoveryCode by remember { mutableStateOf<String?>(null) }
+    if (recovering) {
+        PinRecoveryScreen(activity, vault, { recovering = false }, onUnlocked)
+        return
+    }
     Column(Modifier.fillMaxSize().padding(32.dp), verticalArrangement = Arrangement.Center) {
         Text("Car Hire", style = MaterialTheme.typography.headlineLarge)
         Text(
@@ -59,12 +66,13 @@ fun LockScreen(activity: FragmentActivity, onUnlocked: () -> Unit) {
                 activity.lifecycleScope.launch {
                     try {
                         withContext(Dispatchers.IO) {
-                            if (!vault.hasPin()) vault.setPin(pin)
+                            if (!vault.hasPin())
+                                recoveryCode = vault.setPinAndRotateRecoveryCode(pin)
                             else require(vault.unlock(pin)) { "Incorrect PIN" }
                         }
                         pin = ""
                         exists = vault.hasPin()
-                        onUnlocked()
+                        if (recoveryCode == null) onUnlocked()
                     } catch (e: Exception) {
                         error = e.message ?: "Unable to unlock secure storage"
                     } finally {
@@ -75,6 +83,17 @@ fun LockScreen(activity: FragmentActivity, onUnlocked: () -> Unit) {
         ) {
             Text(if (exists) "Unlock" else "Set PIN")
         }
+        if (exists)
+            TextButton(
+                enabled = !busy,
+                onClick = {
+                    pin = ""
+                    error = ""
+                    recovering = true
+                },
+            ) {
+                Text("Forgot PIN?")
+            }
         if (
             exists &&
                 androidx.biometric.BiometricManager.from(activity)
@@ -113,5 +132,6 @@ fun LockScreen(activity: FragmentActivity, onUnlocked: () -> Unit) {
             ) {
                 Text("Use biometric")
             }
+        recoveryCode?.let { RecoveryCodeDialog(it, onUnlocked) }
     }
 }

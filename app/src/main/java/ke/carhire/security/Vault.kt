@@ -6,6 +6,7 @@ import android.security.keystore.KeyProperties
 import android.util.Base64
 import java.security.KeyStore
 import java.security.MessageDigest
+import java.util.Locale
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKeyFactory
@@ -36,22 +37,16 @@ class Vault(val context: Context) {
     }
 
     fun put(name: String, value: String) {
+        require(prefs.edit().putString(name, encrypt(value)).commit()) { "Secret storage failed" }
+    }
+
+    private fun encrypt(value: String): String {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, key())
-        require(
-            prefs
-                .edit()
-                .putString(
-                    name,
-                    Base64.encodeToString(
-                        cipher.iv + cipher.doFinal(value.toByteArray()),
-                        Base64.NO_WRAP,
-                    ),
-                )
-                .commit()
-        ) {
-            "Secret storage failed"
-        }
+        return Base64.encodeToString(
+            cipher.iv + cipher.doFinal(value.toByteArray()),
+            Base64.NO_WRAP,
+        )
     }
 
     fun get(name: String): String? {
@@ -65,21 +60,95 @@ class Vault(val context: Context) {
     fun hasPin() = prefs.contains("pinHash")
 
     fun setPin(pin: String) {
+        require(
+            prefs
+                .edit()
+                .putString("pinHash", encrypt(pinHash(pin)))
+                .remove("pinRecoveryHash")
+                .putInt("failures", 0)
+                .putLong("blockedUntil", 0)
+                .commit()
+        ) {
+            "Unable to save PIN"
+        }
+    }
+
+    private fun pinHash(pin: String): String {
         require(pin.matches(Regex("\\d{6,12}"))) { "PIN must contain 6 to 12 digits" }
         val salt = Crypto.random(16)
         val hash =
             SecretKeyFactory.getInstance("PBKDF2WithHmacSHA1")
                 .generateSecret(PBEKeySpec(pin.toCharArray(), salt, 210000, 256))
                 .encoded
-        put("pinHash", Base64.encodeToString(salt + hash, Base64.NO_WRAP))
+        return Base64.encodeToString(salt + hash, Base64.NO_WRAP)
+    }
+
+    fun hasRecoveryCode() = prefs.contains("pinRecoveryHash")
+
+    @Synchronized
+    fun generateRecoveryCode(pin: String): String {
+        require(unlock(pin)) { "Incorrect PIN" }
+        val code = newRecoveryCode()
+        put("pinRecoveryHash", recoveryHash(code))
+        return code
+    }
+
+    // Called only during initial PIN setup or after a successful OS biometric prompt.
+    @Synchronized
+    fun setPinAndRotateRecoveryCode(pin: String): String {
+        val hash = pinHash(pin)
+        val code = newRecoveryCode()
+        require(
+            prefs
+                .edit()
+                .putString("pinHash", encrypt(hash))
+                .putString("pinRecoveryHash", encrypt(recoveryHash(code)))
+                .putInt("failures", 0)
+                .putLong("blockedUntil", 0)
+                .commit()
+        ) {
+            "Unable to save PIN and recovery code"
+        }
+        return code
+    }
+
+    @Synchronized
+    fun recoverPin(code: String, newPin: String): String {
+        checkBlocked()
+        require(newPin.matches(Regex("\\d{6,12}"))) { "PIN must contain 6 to 12 digits" }
+        val expected = get("pinRecoveryHash")
+        val valid =
+            code.length <= 64 &&
+                expected != null &&
+                MessageDigest.isEqual(expected.toByteArray(), recoveryHash(code).toByteArray())
+        if (!valid) {
+            recordAttempt(false)
+            throw IllegalArgumentException(
+                "Invalid recovery code. Use your latest saved code or verify biometrics."
+            )
+        }
+        return setPinAndRotateRecoveryCode(newPin)
+    }
+
+    private fun newRecoveryCode() =
+        Crypto.random(16).joinToString("") { "%02X".format(it) }.chunked(8).joinToString("-")
+
+    private fun recoveryHash(code: String): String =
+        Base64.encodeToString(
+            MessageDigest.getInstance("SHA-256")
+                .digest(code.trim().replace("-", "").uppercase(Locale.ROOT).toByteArray()),
+            Base64.NO_WRAP,
+        )
+
+    private fun checkBlocked() {
+        require(System.currentTimeMillis() >= prefs.getLong("blockedUntil", 0)) {
+            "Too many attempts. Retry after five minutes."
+        }
     }
 
     @Synchronized
     fun unlock(pin: String): Boolean {
-        val blocked = prefs.getLong("blockedUntil", 0)
-        require(System.currentTimeMillis() >= blocked) {
-            "Too many attempts. Retry after five minutes."
-        }
+        checkBlocked()
         val bytes = Base64.decode(requireNotNull(get("pinHash")), Base64.NO_WRAP)
         val hash =
             SecretKeyFactory.getInstance("PBKDF2WithHmacSHA1")
@@ -88,6 +157,11 @@ class Vault(val context: Context) {
                 )
                 .encoded
         val valid = MessageDigest.isEqual(bytes.copyOfRange(16, bytes.size), hash)
+        recordAttempt(valid)
+        return valid
+    }
+
+    private fun recordAttempt(valid: Boolean) {
         val attempts = if (valid) 0 else prefs.getInt("failures", 0) + 1
         require(
             prefs
@@ -99,6 +173,5 @@ class Vault(val context: Context) {
                 )
                 .commit()
         )
-        return valid
     }
 }

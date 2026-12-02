@@ -2,12 +2,18 @@ package ke.carhire.ui.components
 
 import android.graphics.Paint
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -17,8 +23,17 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.key.*
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -26,6 +41,7 @@ import java.util.Locale
 import ke.carhire.domain.model.FinancialMonth
 import kotlin.math.abs
 import kotlin.math.ceil
+import kotlin.math.roundToInt
 
 @Composable
 fun FinancialLineChart(
@@ -34,6 +50,10 @@ fun FinancialLineChart(
     onSelectedSeriesChange: (Set<FinancialChartSeries>) -> Unit,
 ) {
     if (months.isEmpty()) return
+    var selectedMonth by remember(months) { mutableStateOf<Int?>(null) }
+    fun selectMonth(index: Int) {
+        selectedMonth = index.coerceIn(months.indices)
+    }
     val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val colors =
         if (dark) listOf(Color(0xFF60A5FA), Color(0xFFFB923C), Color(0xFF4ADE80))
@@ -52,11 +72,69 @@ fun FinancialLineChart(
         val low = minOf(0L, amounts.min()).toDouble()
         val high = maxOf(0L, amounts.max()).toDouble().let { if (it == low) it + 100 else it }
         Text("Amount (KES)", style = MaterialTheme.typography.labelSmall)
+        Text(
+            "Tap a point or month to see exact figures.",
+            style = MaterialTheme.typography.bodySmall,
+        )
         Canvas(
-            Modifier.fillMaxWidth().height(260.dp).testTag("financial-line-chart").semantics {
-                contentDescription =
-                    "Monthly line graph for ${months.first().month} to ${months.last().month}. Visible lines: ${series.joinToString("; ") { it.label }}. Exact amounts are listed below."
-            }
+            Modifier.fillMaxWidth()
+                .height(260.dp)
+                .testTag("financial-line-chart")
+                .pointerInput(months, series) {
+                    detectTapGestures { point ->
+                        val left = 56.dp.toPx()
+                        val right = size.width - 12.dp.toPx()
+                        if (point.x >= left - 24.dp.toPx() && point.x <= right + 12.dp.toPx()) {
+                            selectMonth(
+                                if (months.size == 1) 0
+                                else
+                                    ((point.x - left) / (right - left) * (months.size - 1))
+                                        .roundToInt()
+                            )
+                        }
+                    }
+                }
+                .onKeyEvent { event ->
+                    if (event.type != KeyEventType.KeyDown) false
+                    else
+                        when (event.key) {
+                            Key.DirectionLeft -> {
+                                selectMonth((selectedMonth ?: 1) - 1)
+                                true
+                            }
+                            Key.DirectionRight -> {
+                                selectMonth((selectedMonth ?: -1) + 1)
+                                true
+                            }
+                            Key.Enter,
+                            Key.Spacebar -> {
+                                selectMonth(selectedMonth ?: 0)
+                                true
+                            }
+                            else -> false
+                        }
+                }
+                .focusable()
+                .semantics {
+                    contentDescription =
+                        "Monthly line graph for ${months.first().month} to ${months.last().month}. Visible lines: ${series.joinToString("; ") { it.label }}. Select a month to show exact figures."
+                    role = Role.Button
+                    onClick(label = "Show monthly figures") {
+                        selectMonth(selectedMonth ?: 0)
+                        true
+                    }
+                    customActions =
+                        listOf(
+                            CustomAccessibilityAction("Previous month") {
+                                selectMonth((selectedMonth ?: 1) - 1)
+                                true
+                            },
+                            CustomAccessibilityAction("Next month") {
+                                selectMonth((selectedMonth ?: -1) + 1)
+                                true
+                            },
+                        )
+                }
         ) {
             val left = 56.dp.toPx()
             val right = size.width - 12.dp.toPx()
@@ -93,6 +171,14 @@ fun FinancialLineChart(
                 )
             }
             drawLine(textColor.copy(alpha = 0.5f), Offset(left, y(0.0)), Offset(right, y(0.0)))
+            selectedMonth?.let { index ->
+                drawLine(
+                    textColor.copy(alpha = 0.65f),
+                    Offset(x(index), top),
+                    Offset(x(index), bottom),
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx())),
+                )
+            }
             values.forEach { (key, amounts) ->
                 val index = key.ordinal
                 val path = Path()
@@ -100,7 +186,11 @@ fun FinancialLineChart(
                     val position = Offset(x(point), y(amount.toDouble()))
                     if (point == 0) path.moveTo(position.x, position.y)
                     else path.lineTo(position.x, position.y)
-                    drawCircle(colors[index], 2.5.dp.toPx(), position)
+                    drawCircle(
+                        colors[index],
+                        if (point == selectedMonth) 5.dp.toPx() else 2.5.dp.toPx(),
+                        position,
+                    )
                 }
                 val effect =
                     when (index) {
@@ -129,6 +219,32 @@ fun FinancialLineChart(
                         size.height - 6.dp.toPx(),
                         paint,
                     )
+                }
+            }
+        }
+        selectedMonth?.let { index ->
+            val month = months[index]
+            Card(Modifier.fillMaxWidth().padding(top = 8.dp).testTag("chart-point-details")) {
+                Column(Modifier.padding(12.dp)) {
+                    Column(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
+                        Text(
+                            "${month.month} | Monthly totals (KES)",
+                            style = MaterialTheme.typography.titleSmall,
+                        )
+                        series.forEach { key -> Text("${key.label}: ${money(key.amount(month))}") }
+                    }
+                    Row {
+                        TextButton(onClick = { selectMonth(index - 1) }, enabled = index > 0) {
+                            Text("Previous month")
+                        }
+                        TextButton(
+                            onClick = { selectMonth(index + 1) },
+                            enabled = index < months.lastIndex,
+                        ) {
+                            Text("Next month")
+                        }
+                    }
+                    TextButton(onClick = { selectedMonth = null }) { Text("Close point details") }
                 }
             }
         }

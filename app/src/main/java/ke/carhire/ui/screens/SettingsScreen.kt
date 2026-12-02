@@ -29,6 +29,7 @@ import ke.carhire.data.local.AppearancePreferences
 import ke.carhire.domain.model.ThemePreference
 import ke.carhire.ui.components.ErrorText
 import ke.carhire.ui.components.LocalDisplayTimeZone
+import ke.carhire.ui.lock.PinRecoverySettings
 import kotlinx.coroutines.launch
 
 @Composable
@@ -85,6 +86,7 @@ fun SettingsScreen(appearance: AppearancePreferences, onConfigure: () -> Unit) {
             )
             ErrorText(error)
         }
+        item { PinRecoverySettings() }
         item { Text("Business settings", style = MaterialTheme.typography.titleLarge) }
         item {
             Text("Configure reminders, advance notice, daily time and the turnaround buffer.")
